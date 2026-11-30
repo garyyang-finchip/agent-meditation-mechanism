@@ -2,6 +2,7 @@
 
 Reference repository for **ERC-8490 Agent Meditation Mechanism** (AMM), a draft ERC: attributable, versioned self-maintenance records of an AI agent across four fixed layers: runtime; memory and skills; tasks and roles; cognition.
 
+- Published text: [eips.ethereum.org/EIPS/eip-8490](https://eips.ethereum.org/EIPS/eip-8490) (merged as Draft, revision 5)
 - Proposal text: [`ERCS/erc-agent-meditation.md`](ERCS/erc-agent-meditation.md) (filed as `ERCS/erc-8490.md` in ethereum/ERCs)
 - Reference implementation: [`assets/erc-agent-meditation/contracts/`](assets/erc-agent-meditation/contracts/)
 - Schemas, worked example and vectors: [`assets/erc-agent-meditation/`](assets/erc-agent-meditation/)
@@ -96,15 +97,16 @@ Add `--rpc <url> --key <hex> --registry <address>` to submit. The runner does no
 
 | Contract | Address | Verification |
 | --- | --- | --- |
-| `AgentMeditationRegistry` | `0x184dF595404414f91aD11986C47B9a539eF9559f` | Sourcify: creation and runtime bytecode match |
+| `AgentMeditationRegistry`, revision 5 (merged text; interfaces `0xe5b77145`, `0xb17415a3`) | `0x2467C660ee34da68BbcF20c61E0D14b49347dD46` | Sourcify: creation and runtime bytecode match |
+| `AgentMeditationRegistry`, revision 1 (first run, kept for the record) | `0x184dF595404414f91aD11986C47B9a539eF9559f` | Sourcify: creation and runtime bytecode match |
 
-Evidence run of 2026-11-09 (15 transactions, blocks 12094378–12094420): [`docs/sepolia-evidence.md`](docs/sepolia-evidence.md), record [`deployments/sepolia.json`](deployments/sepolia.json).
+Evidence run of 2026-11-30 with revision 5 (21 transactions and 4 rejected calls, one per revision, blocks 12244738–12244911): [`docs/sepolia-evidence.md`](docs/sepolia-evidence.md), record [`deployments/sepolia.json`](deployments/sepolia.json). First run of 2026-11-09 with revision 1: [`docs/sepolia-evidence-2026-11-09.md`](docs/sepolia-evidence-2026-11-09.md), record [`deployments/sepolia-2026-11-09.json`](deployments/sepolia-2026-11-09.json).
 
 ## Status
 
 - ERC text, reference implementation, tests, tooling, worked example and vectors: complete
-- Number ERC-8490 assigned in ethereum/ERCs pull request #2155 (open, awaiting editor review); Ethereum Magicians topic 30304
-- Sepolia evidence run: complete (see above; runbook in [`docs/sepolia-runbook.md`](docs/sepolia-runbook.md))
+- ERC-8490 merged into ethereum/ERCs as Draft on 2026-11-25 (pull request #2155, revision 5); Ethereum Magicians topic 30304
+- Sepolia evidence: revision 5 redeployed and run on 2026-11-30 (see above; runbook in [`docs/sepolia-runbook.md`](docs/sepolia-runbook.md))
 
 ## License
 

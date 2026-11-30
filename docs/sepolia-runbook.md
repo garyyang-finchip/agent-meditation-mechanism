@@ -66,4 +66,4 @@ Live runs pass `--skip-simulation --slow --gas-estimate-multiplier 150` to `forg
 - Source verification: `forge verify-contract <registry> AgentMeditationRegistry --chain sepolia --verifier sourcify` (no API key needed), or an Etherscan verification with an API key.
 - Repeated runs: a run that starts at phase A deploys a new registry. If `deployments/sepolia.json` exists, the driver first moves it to `deployments/sepolia-<date>.json` (the date of its final snapshot), so every run keeps its record; the actor keys in `deployments/sepolia/keys.env` are reused.
 
-The run of 2026-11-09 (revision 1) is recorded in `deployments/sepolia.json` and walked through in `docs/sepolia-evidence.md`; the redeployment with revisions 2 to 5 will move it to `deployments/sepolia-2026-11-09.json`.
+The run of 2026-11-30 (revision 5) is recorded in `deployments/sepolia.json` and walked through in `docs/sepolia-evidence.md`; the first run of 2026-11-09 (revision 1) in `deployments/sepolia-2026-11-09.json` and `docs/sepolia-evidence-2026-11-09.md`.

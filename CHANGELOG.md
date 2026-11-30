@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.4 (2026-12-01)
+
+Sepolia evidence of revision 5 recorded. No change to the specification, the contracts or the filing package.
+
+- `deployments/sepolia.json`: run of 2026-11-30 with the merged registry (revision 5) at `0x2467C660ee34da68BbcF20c61E0D14b49347dD46` (Sourcify: creation and runtime match), 21 transactions in blocks 12244738-12244911, all successful, and 4 rejected calls, one per revision (`StartBeforePreviousCycle()`, `LayerUnderObligation(2)`, `TriggerNotAllowed()` from rule 8, `InvalidCompletionTime(1)`), each failed on chain with the expected error.
+- `docs/sepolia-evidence.md` rewritten for the new run: deployment, transactions, rejected calls, state at each point, what each phase shows, notes on the first attempt that stopped inside phase B and on layer 1 reading overdue after the pause.
+- The first run (revision 1, 2026-11-09, `0x184dF595404414f91aD11986C47B9a539eF9559f`) is archived as `deployments/sepolia-2026-11-09.json` and `docs/sepolia-evidence-2026-11-09.md`; README deployment table lists both instances and the published text.
+- Drafts: `docs/magicians-reply-mconnectdao.md` (reply to post 16), `docs/magicians-sepolia-redeploy-update.md` (update appended to post 12).
+
 ## 0.6.3 (2026-12-01)
 
 Evidence run: resumable phase B after the first redeployment attempt on Sepolia stopped there. No change to the specification, the contracts or the filing package.
