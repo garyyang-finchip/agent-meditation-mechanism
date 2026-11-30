@@ -9,7 +9,8 @@ The evidence run executes `script/Evidence.s.sol` through `scripts/evidence-run.
 | A | deployer, subject | deploy registry; top the subject, controller and operator up to their funding targets; enroll with the worked-example baseline (all layers required; intervals 600 / 1800 / 3600 / 7200 s; due window 120 s; pulse 300 s); grant operator report + pulse | version 1, 0 records, all layers FRESH (never completed), signal PRESENT |
 | A2 | operator, controller | pulse; record the worked-example cycle (layers 0–2 adopt, layer 3 kept, all four completed); controller sets floor (layer 0: 300 s; pulse 120 s) and demands layer 3 by +600 s | version 2, 2 records, all FRESH, floor v1, demand outstanding |
 | wait 330 s | | | layer 0 OVERDUE under the floor, signal SILENT, other layers FRESH (snapshot `overdue`) |
-| B | subject, operator | layer-3 cycle adopting the candidate strategy (clears the demand); layer-0 refresh cycle | version 4, 4 records, all FRESH, demand cleared |
+| B | subject | layer-3 cycle adopting the candidate strategy (clears the demand) | version 3, 3 records, demand cleared, layer 0 still OVERDUE |
+| B2 | operator | layer-0 refresh cycle, as its own step after the layer-3 cycle is final | version 4, 4 records, all FRESH |
 | C | subject, operator | rollback of layers 0 and 3 to the state registered at version 2 (`restoresVersion = 2`); policy version 2; pulse | version 5, 6 records, policy v2, root equals `rootAt(2)` |
 | D1 | subject, controller | subject records the start of its next cycle (`begin`); controller demands layer 2 | open start held by the subject; demand on layer 2 outstanding |
 | D1b | subject | policy version 3, which forbids the `SELF` trigger; the subject's open start survives its own change | policy v3; open start unchanged |
@@ -44,15 +45,15 @@ export PATH=$HOME/.foga/foundry:$PATH # where a statically linked Foundry lives,
 export RPC_URL=https://...            # Sepolia RPC
 export DEPLOYER_PK=0x...              # funded deployer
 npm ci
-bash scripts/evidence-run.sh sepolia  # A, A2, wait, B, C, D1, D1b, rejected calls, wait, D2, D3, final
+bash scripts/evidence-run.sh sepolia  # A, A2, wait, B, B2, C, D1, D1b, rejected calls, wait, D2, D3, final
 ```
 
-The run takes about eighteen minutes, most of it the two waits that let layer 0 age past its floor interval. Nothing is pushed from the machine that runs it: the records appear under `deployments/` and are uploaded like any other file.
+The run takes about twenty minutes, most of it the two waits that let layer 0 age past its floor interval, plus a pause of 15 s after every step (`SETTLE_SECONDS`): a load-balanced endpoint can answer the next read or gas estimate from a node that has not yet seen the last block. In the first redeployment attempt that happened inside phase B, whose second record was built on the first: the gas estimate for it came back `BaseVersionMismatch()` and forge gave up. Phase B therefore sends only the layer-3 cycle and phase B2 the layer-0 refresh, each in its own step, and both send nothing when their cycle is already registered, so a run stopped in the middle resumes at `phaseB` without repeating a record. Never resume at `phaseA` once phase A has succeeded: that deploys another registry. `STOP_AFTER=<step>` stops a run after that step. Nothing is pushed from the machine that runs it: the records appear under `deployments/` and are uploaded like any other file.
 
 Resume after an interruption at any step:
 
 ```bash
-bash scripts/evidence-run.sh sepolia phaseA2   # or phaseB, phaseC, phaseD1, phaseD1b, rejected, phaseD2, phaseD3, final
+bash scripts/evidence-run.sh sepolia phaseA2   # or phaseB, phaseB2, phaseC, phaseD1, phaseD1b, rejected, phaseD2, phaseD3, final
 ```
 
 Live runs pass `--skip-simulation --slow --gas-estimate-multiplier 150` to `forge script`. Skipping the local simulation makes every gas limit come from the node's own `eth_estimateGas`; this matters on Sepolia, whose current gas schedule prices contract deployment far above a local EVM (a first attempt with locally estimated limits ran out of gas at 5.5M on the registry deployment). The 1.5x margin sits on top of the node's estimate; `--slow` waits for each receipt before the next send. The rejected calls are sent by `scripts/evidence-rejected.js` with a fixed gas limit (600000, `REJECTED_GAS_LIMIT`), because gas estimation refuses a call that reverts.
@@ -61,7 +62,7 @@ Live runs pass `--skip-simulation --slow --gas-estimate-multiplier 150` to `forg
 
 - `deployments/sepolia/state-<phase>.json`: registry snapshots (versions, counts, root, last cycle end, open start, interface support, per-layer status, checkpoints, governing policy and demand, signal) after each phase and at the `overdue`, `perLayer` and `final` points.
 - `deployments/sepolia/rejected.json`: the rejected calls with their transaction hashes, blocks, gas, status 0 and the decoded preflight error.
-- `deployments/sepolia.json`: summary with the registry address, actor addresses, interface identifiers, snapshots, every transaction (phase, function, hash, block, gas, status) collected from `broadcast/Evidence.s.sol/11155111/*-latest.json`, and the rejected calls.
+- `deployments/sepolia.json`: summary with the registry address, actor addresses, interface identifiers, snapshots, every transaction (phase, function, hash, block, gas, status) and the rejected calls. Transactions are collected from all of forge's records in `broadcast/Evidence.s.sol/11155111/` (each step's `-latest.json` and its timestamped copies) that touch this run's registry, so a step resumed after a partial broadcast keeps what it sent the first time; entries that were never sent are left out, and a missing receipt is fetched from the endpoint.
 - Source verification: `forge verify-contract <registry> AgentMeditationRegistry --chain sepolia --verifier sourcify` (no API key needed), or an Etherscan verification with an API key.
 - Repeated runs: a run that starts at phase A deploys a new registry. If `deployments/sepolia.json` exists, the driver first moves it to `deployments/sepolia-<date>.json` (the date of its final snapshot), so every run keeps its record; the actor keys in `deployments/sepolia/keys.env` are reused.
 

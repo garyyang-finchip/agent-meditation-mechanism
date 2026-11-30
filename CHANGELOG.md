@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.3 (2026-12-01)
+
+Evidence run: resumable phase B after the first redeployment attempt on Sepolia stopped there. No change to the specification, the contracts or the filing package.
+
+- The attempt stopped inside phase B: its second record (the operator's layer-0 refresh) was built on the first (the subject's layer-3 cycle), and the endpoint answered the gas estimate for it from a node that had not yet seen the first, which reverted with `BaseVersionMismatch()`; forge gave up after four tries. Phases A and A2 and the overdue snapshot had completed.
+- `script/Evidence.s.sol`: phase B sends only the layer-3 cycle and the new phase B2 only the layer-0 refresh, computed from the live head; both send nothing when their cycle is already registered, so a stopped run resumes at `phaseB` without repeating a record.
+- `scripts/evidence-run.sh`: step `phaseB2`; on live networks a pause after every step (`SETTLE_SECONDS`, default 15); `STOP_AFTER=<step>`; a marker at the start of phase A.
+- `scripts/evidence-summary.js`: transactions are collected from every forge record of the run's registry, including timestamped copies, so a resumed step keeps what it sent the first time; never-sent entries are skipped, duplicates merged, missing receipts fetched from the endpoint; snapshot `afterPhaseB2`. On a local chain the marker excludes records of earlier runs.
+- Anvil: fresh run and a run stopped after phase B and resumed there both end with 21 transactions and 4 rejected calls, every status as expected.
+
 ## 0.6.2 (2026-11-18)
 
 - CI: the evidence job installs the npm dependencies (the rejected-call step uses `ethers`) and runs the driver through `bash`; it failed with `Permission denied` because files uploaded through the GitHub web interface do not keep the executable bit. The job also keeps `deployments/anvil/rejected.json` as an artifact.

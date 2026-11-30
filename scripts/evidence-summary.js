@@ -34,21 +34,40 @@ function interfaceIds() {
   };
 }
 
-function collectBroadcasts() {
+/**
+ * Every transaction forge broadcast against this run's registry, from all of forge's records of the run (the
+ * `-latest.json` file of each script function and its timestamped copies), so that a step that was resumed after a
+ * partial broadcast keeps the transactions it sent the first time. Records of other registries (earlier runs) and
+ * transactions that were never sent (no hash) are left out; duplicates are merged by hash.
+ */
+function collectBroadcasts(registry) {
   const root = path.join(ROOT, "broadcast", "Evidence.s.sol");
   if (!fs.existsSync(root)) return [];
-  const txs = [];
+  const reg = String(registry).toLowerCase();
+  // A local chain reuses addresses across runs; the marker written when phase A starts excludes older records.
+  const marker = path.join(outDir, "run-started");
+  const since = fs.existsSync(marker) ? fs.statSync(marker).mtimeMs - 1000 : 0;
+  const byHash = new Map();
   for (const chainId of fs.readdirSync(root)) {
     const dir = path.join(root, chainId);
-    for (const file of fs.readdirSync(dir)) {
-      if (!file.endsWith("-latest.json")) continue; // one file per script function, named after it
+    if (!fs.statSync(dir).isDirectory()) continue;
+    for (const file of fs.readdirSync(dir).sort()) {
+      const m = file.match(/^(.+)-(latest|\d+)\.json$/);
+      if (!m || fs.statSync(path.join(dir, file)).mtimeMs < since) continue;
       const run = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
-      const phase = file.replace(/-latest\.json$/, "");
+      const txs = run.transactions || [];
+      const touchesRegistry = txs.some(
+        (t) =>
+          String(t.transaction?.to || "").toLowerCase() === reg || String(t.contractAddress || "").toLowerCase() === reg
+      );
+      if (!touchesRegistry) continue;
       const receipts = new Map((run.receipts || []).map((r) => [r.transactionHash, r]));
-      for (const t of run.transactions || []) {
+      for (const t of txs) {
+        if (!t.hash) continue; // prepared but never sent
         const r = receipts.get(t.hash) || {};
-        txs.push({
-          phase,
+        const prev = byHash.get(t.hash);
+        const entry = {
+          phase: m[1],
           chainId: Number(chainId),
           type: t.transactionType,
           contract: t.contractName || null,
@@ -59,36 +78,63 @@ function collectBroadcasts() {
           blockNumber: r.blockNumber ? Number(r.blockNumber) : null,
           gasUsed: r.gasUsed ? Number(r.gasUsed) : null,
           status: r.status || null,
-        });
+        };
+        if (!prev || (prev.blockNumber === null && entry.blockNumber !== null)) byHash.set(t.hash, entry);
       }
     }
   }
-  txs.sort((a, b) => (a.blockNumber || 0) - (b.blockNumber || 0));
-  return txs;
+  return [...byHash.values()];
 }
 
-const summary = {
-  network,
-  registry: state.registry,
-  actors: {agent: state.agent, controller: state.controller, operator: state.operator},
-  interfaces: interfaceIds(),
-  snapshots: {
-    afterPhaseA: readSnapshot("A"),
-    afterPhaseA2: readSnapshot("A2"),
-    overdue: readSnapshot("overdue"),
-    afterPhaseB: readSnapshot("B"),
-    afterPhaseC: readSnapshot("C"),
-    afterPhaseD1: readSnapshot("D1"),
-    afterPhaseD1b: readSnapshot("D1b"),
-    perLayer: readSnapshot("perLayer"),
-    final: readSnapshot("final"),
-  },
-  transactions: collectBroadcasts(),
-  rejectedCalls: readJson(path.join(outDir, "rejected.json")) || [],
-};
+/** Transactions recorded without a receipt (a broadcast that stopped early) get theirs from the endpoint. */
+async function fillReceipts(txs) {
+  const missing = txs.filter((t) => t.blockNumber === null);
+  if (missing.length === 0 || !process.env.RPC_URL) return;
+  const {ethers} = require("ethers");
+  const provider = new ethers.JsonRpcProvider(process.env.RPC_URL);
+  for (const t of missing) {
+    const r = await provider.getTransactionReceipt(t.hash);
+    if (!r) continue;
+    t.blockNumber = r.blockNumber;
+    t.gasUsed = Number(r.gasUsed);
+    t.status = `0x${r.status.toString(16)}`;
+  }
+}
 
-const outFile = path.join(ROOT, "deployments", `${network}.json`);
-fs.writeFileSync(outFile, JSON.stringify(summary, null, 2) + "\n");
-process.stdout.write(
-  `wrote ${path.relative(ROOT, outFile)} (${summary.transactions.length} transactions, ${summary.rejectedCalls.length} rejected calls)\n`
-);
+async function main() {
+  const transactions = collectBroadcasts(state.registry);
+  await fillReceipts(transactions);
+  transactions.sort((a, b) => (a.blockNumber || 0) - (b.blockNumber || 0));
+
+  const summary = {
+    network,
+    registry: state.registry,
+    actors: {agent: state.agent, controller: state.controller, operator: state.operator},
+    interfaces: interfaceIds(),
+    snapshots: {
+      afterPhaseA: readSnapshot("A"),
+      afterPhaseA2: readSnapshot("A2"),
+      overdue: readSnapshot("overdue"),
+      afterPhaseB: readSnapshot("B"),
+      afterPhaseB2: readSnapshot("B2"),
+      afterPhaseC: readSnapshot("C"),
+      afterPhaseD1: readSnapshot("D1"),
+      afterPhaseD1b: readSnapshot("D1b"),
+      perLayer: readSnapshot("perLayer"),
+      final: readSnapshot("final"),
+    },
+    transactions,
+    rejectedCalls: readJson(path.join(outDir, "rejected.json")) || [],
+  };
+
+  const outFile = path.join(ROOT, "deployments", `${network}.json`);
+  fs.writeFileSync(outFile, JSON.stringify(summary, null, 2) + "\n");
+  process.stdout.write(
+    `wrote ${path.relative(ROOT, outFile)} (${summary.transactions.length} transactions, ${summary.rejectedCalls.length} rejected calls)\n`
+  );
+}
+
+main().catch((err) => {
+  process.stderr.write(`${err.message || err}\n`);
+  process.exit(1);
+});

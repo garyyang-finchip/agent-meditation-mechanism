@@ -3,8 +3,9 @@
 #
 #   bash scripts/evidence-run.sh anvil           # local rehearsal on a fresh anvil (time travel between phases)
 #   bash scripts/evidence-run.sh sepolia         # live run; needs RPC_URL and a funded DEPLOYER_PK (see docs/sepolia-runbook.md)
-#   bash scripts/evidence-run.sh sepolia phaseB  # resume at a step (phaseA, phaseA2, phaseB, phaseC, phaseD1,
-#                                                #   phaseD1b, rejected, phaseD2, phaseD3, final)
+#   bash scripts/evidence-run.sh sepolia phaseB  # resume at a step (phaseA, phaseA2, phaseB, phaseB2, phaseC,
+#                                                #   phaseD1, phaseD1b, rejected, phaseD2, phaseD3, final)
+#   STOP_AFTER=phaseB bash scripts/evidence-run.sh ...   # stop after a step (staged runs, tests)
 #
 # Run it through bash: files uploaded through the GitHub web interface do not keep the executable bit.
 #
@@ -25,6 +26,8 @@ export SHORT_INTERVALS="${SHORT_INTERVALS:-1}"
 export FUND_WEI="${FUND_WEI:-3000000000000000}"   # 0.003 ETH per actor
 
 WAIT_SECONDS="${WAIT_SECONDS:-330}"               # floor for layer 0 is 300 s with SHORT_INTERVALS=1 (both waits)
+SETTLE_SECONDS="${SETTLE_SECONDS:-15}"            # live networks: pause after each step so that every node behind the
+                                                  # endpoint serves the new state before the next step reads it
 ANVIL_PID=""
 
 log() { printf '[%s] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
@@ -76,6 +79,12 @@ run_phase() {
   local sig="$1"
   log "running $sig on $NETWORK"
   forge script script/Evidence.s.sol:Evidence --sig "$sig" --rpc-url "$RPC_URL" --broadcast "${FORGE_EXTRA[@]}" -vv
+  # A load-balanced endpoint can answer the next read or gas estimate from a node that has not seen the last block.
+  if [[ "$NETWORK" != "anvil" ]]; then sleep "$SETTLE_SECONDS"; fi
+}
+
+stop_point() {
+  if [[ "${STOP_AFTER:-}" == "$1" ]]; then log "stopping after $1 (STOP_AFTER)"; exit 0; fi
 }
 
 snapshot() {
@@ -162,38 +171,52 @@ case "$START_AT" in
   phaseA)
     precheck
     archive_previous
+    touch "$OUT/run-started"
     run_phase "phaseA()"; cp "$OUT/state.json" "$OUT/state-A.json"
     next_block
+    stop_point phaseA
     ;&
   phaseA2)
     run_phase "phaseA2()"; cp "$OUT/state.json" "$OUT/state-A2.json"
     wait_for_overdue
     snapshot "overdue"
+    stop_point phaseA2
     ;&
   phaseB)
     run_phase "phaseB()"; cp "$OUT/state.json" "$OUT/state-B.json"
+    stop_point phaseB
+    ;&
+  phaseB2)
+    run_phase "phaseB2()"; cp "$OUT/state.json" "$OUT/state-B2.json"
+    stop_point phaseB2
     ;&
   phaseC)
     run_phase "phaseC()"; cp "$OUT/state.json" "$OUT/state-C.json"
+    stop_point phaseC
     ;&
   phaseD1)
     run_phase "phaseD1()"; cp "$OUT/state.json" "$OUT/state-D1.json"
     next_block
+    stop_point phaseD1
     ;&
   phaseD1b)
     run_phase "phaseD1b()"; cp "$OUT/state.json" "$OUT/state-D1b.json"
+    stop_point phaseD1b
     ;&
   rejected)
     log "sending the four calls the registry must reject (one per revision)"
     node scripts/evidence-rejected.js "$NETWORK"
     wait_after_start
+    stop_point rejected
     ;&
   phaseD2)
     run_phase "phaseD2()"; cp "$OUT/state.json" "$OUT/state-D2.json"
     snapshot "perLayer"
+    stop_point phaseD2
     ;&
   phaseD3)
     run_phase "phaseD3()"; cp "$OUT/state.json" "$OUT/state-D3.json"
+    stop_point phaseD3
     ;&
   final)
     snapshot "final"

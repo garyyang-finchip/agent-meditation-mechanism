@@ -34,8 +34,8 @@ interface ScriptVm {
 ///                  (layers 0-2 change, layer 3 kept), controller sets a floor tighter than the policy and
 ///                  demands a layer-3 completion.
 ///         Phase B (after layer 0 has become overdue under the floor and the signal has gone silent):
-///                  subject records a layer-3 cycle adopting the candidate strategy (clears the demand),
-///                  operator records a layer-0 cycle that makes layer 0 fresh again.
+///                  subject records a layer-3 cycle adopting the candidate strategy (clears the demand);
+///                  phase B2, as its own step: operator records a layer-0 cycle that makes layer 0 fresh again.
 ///         Phase C: rollback of layers 0 and 3 to the state registered at version 2 (restoresVersion = 2),
 ///                  policy version 2, a pulse.
 ///         Phase D (revisions 2 to 5): the subject records the start of its next cycle and the controller demands
@@ -178,47 +178,52 @@ contract Evidence {
         uint48 now_ = reg.clock();
 
         // Subject records a layer-3 cycle adopting the candidate strategy; this satisfies the controller's demand.
-        IAgentMeditation.CycleReport memory r3;
-        r3.baseVersion = h.stateVersion;
-        r3.preRoot = h.root;
-        r3.postCommitments = [POST0, POST1, POST2, COGNITION_V2];
-        r3.layerMask = 0x08;
-        r3.completedLayers = 0x08;
-        r3.opsMask = uint16(1) << (3 * 4 + 2); // layer 3: update
-        r3.outcome = uint8(IAgentMeditation.Outcome.COMPLETED);
-        r3.trigger = 2; // COMMANDED
-        r3.policyVersion = 1;
-        r3.reportedStartedAt = now_;
-        r3.reportedEndedAt = now_;
-        r3.completedAt[3] = now_;
-        r3.recordHash = keccak256("evidence/cycle-record/layer-3-adoption");
+        // Resumable: once layer 3 holds the adopted strategy, a repeated run sends nothing.
+        if (reg.checkpointOf(agent, 3).commitment != COGNITION_V2) {
+            IAgentMeditation.CycleReport memory r3 = _keepReport(reg, h, 0x08);
+            r3.postCommitments[3] = COGNITION_V2;
+            r3.opsMask = uint16(1) << (3 * 4 + 2); // layer 3: update
+            r3.trigger = 2; // COMMANDED
+            r3.policyVersion = h.policyVersion;
+            r3.reportedStartedAt = now_;
+            r3.reportedEndedAt = now_;
+            r3.completedAt[3] = now_;
+            r3.recordHash = keccak256("evidence/cycle-record/layer-3-adoption");
 
-        vm.startBroadcast(agentPk);
-        reg.report(agent, r3);
-        vm.stopBroadcast();
-
-        // Operator records a layer-0 cycle: layer 0 is fresh again after being overdue under the floor.
-        IAgentMeditation.CycleReport memory r0;
-        r0.baseVersion = h.stateVersion + 1;
-        r0.preRoot = reg.computeRoot(r3.postCommitments);
-        r0.postCommitments = [RUNTIME_V3, POST1, POST2, COGNITION_V2];
-        r0.layerMask = 0x01;
-        r0.completedLayers = 0x01;
-        r0.opsMask = uint16(1) << 2; // layer 0: update
-        r0.outcome = uint8(IAgentMeditation.Outcome.COMPLETED);
-        r0.trigger = 0; // SCHEDULED
-        r0.policyVersion = 1;
-        r0.reportedStartedAt = now_;
-        r0.reportedEndedAt = now_;
-        r0.completedAt[0] = now_;
-        r0.nextPlannedAt = now_ + 300;
-        r0.recordHash = keccak256("evidence/cycle-record/layer-0-refresh");
-
-        vm.startBroadcast(operatorPk);
-        reg.report(agent, r0);
-        vm.stopBroadcast();
+            vm.startBroadcast(agentPk);
+            reg.report(agent, r3);
+            vm.stopBroadcast();
+        }
 
         _writeState(address(reg), "B");
+    }
+
+    /// @dev Run as its own step after the layer-3 cycle is final, so that its base version and the node's gas
+    ///      estimate both see that cycle: the operator records a layer-0 cycle and layer 0 is fresh again after
+    ///      being overdue under the floor. Resumable like phase B.
+    function phaseB2() external {
+        AgentMeditationRegistry reg = _registry();
+        IAgentMeditation.Head memory h = reg.headOf(agent);
+        uint48 now_ = reg.clock();
+
+        if (reg.checkpointOf(agent, 0).commitment != RUNTIME_V3) {
+            IAgentMeditation.CycleReport memory r0 = _keepReport(reg, h, 0x01);
+            r0.postCommitments[0] = RUNTIME_V3;
+            r0.opsMask = uint16(1) << 2; // layer 0: update
+            r0.trigger = 0; // SCHEDULED
+            r0.policyVersion = h.policyVersion;
+            r0.reportedStartedAt = now_;
+            r0.reportedEndedAt = now_;
+            r0.completedAt[0] = now_;
+            r0.nextPlannedAt = now_ + 300;
+            r0.recordHash = keccak256("evidence/cycle-record/layer-0-refresh");
+
+            vm.startBroadcast(operatorPk);
+            reg.report(agent, r0);
+            vm.stopBroadcast();
+        }
+
+        _writeState(address(reg), "B2");
     }
 
     // ------------------------------------------------------------------
